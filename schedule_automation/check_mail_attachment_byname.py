@@ -1,11 +1,9 @@
 """
 check_mail_attachment_byname.py
-2026-07-22  Jonghyun Park w/ Claude  — 중복 suffix _yymmdd → _yymmdd_HHMM
-2026-08-20  Jonghyun Park w/ Claude  — 수신일시 '항상' 부착 + ATTACHMENT_KEYS 원복
-2026-08-20  Jonghyun Park w/ Claude  — RULES 리스트 구조로 전환, Monitoring 흡수
-                                       (check_mail_attachment_monitoring.py 폐기)
-2026-08-20  Jonghyun Park w/ Claude  — Monitoring 저장폴더를 `1.고객 법인 일정 파일` 로 변경
+2026-11-30  Jonghyun Park w/ Claude  - 열 수 없는 엑셀 첨부(zip 이 아님, 예: DRM 암호화)는 저장 폴더 아래 BLOCKED_SUBFOLDER 로 따로 저장
+                                       (일정 반영 스크립트가 최신 소스로 집어 BadZipFile 로 멈추지 않게, EntryID 는 처리됨으로 기록)
 2026-08-20  Jonghyun Park w/ Claude  — 수신일시를 파일명 **맨 앞**으로 (이름순=도착순)
+(이전 이력은 git history 참조 - 헤더에는 최근 2개만 남긴다)
 
 team_name mailbox 받은편함을 한 번만 순회하면서, RULES 에 정의된 조건별로
 첨부파일을 각자의 폴더에 저장한다.
@@ -47,6 +45,7 @@ Outlook 받은편함을 스크립트 수만큼 중복 순회하고 스케줄러 
 import win32com.client
 import shutil
 import tempfile
+import zipfile
 from pathlib import Path
 from datetime import datetime, date
 
@@ -114,7 +113,30 @@ RULES = [
     },
 ]
 
+# 열 수 없는 첨부(xlsx/xlsm/xlsb 인데 zip 구조가 아님 - DRM 암호화, 손상)를 옮겨 둘 저장 폴더 하위 폴더.
+# 하위 폴더라 일정 반영 스크립트의 소스 검색(저장 폴더 바로 아래)에 잡히지 않는다.
+BLOCKED_SUBFOLDER = "_열수없음_DRM"
+
 # ════════ 내부 사용 ════════
+
+# ── 열 수 없는 첨부 차단 ──────────────────────────────────────
+def block_if_unreadable(tmp_path: Path, dest: Path, name: str, dry_run: bool = False) -> bool:
+    """엑셀 첨부(xlsx/xlsm/xlsb)는 zip 이어야 한다. 아니면(DRM 암호화, 손상) dest 폴더 아래
+    BLOCKED_SUBFOLDER 로 옮기고 True. 소스 폴더에 두면 읽는 쪽이 최신 소스로 집어 BadZipFile 로 멈춘다."""
+    if zipfile.is_zipfile(tmp_path):
+        return False
+    with tmp_path.open("rb") as f:
+        head = f.read(40).decode("ascii", "replace").strip()
+    blocked_dest = dest.parent / BLOCKED_SUBFOLDER / dest.name
+    if dry_run:
+        tmp_path.unlink(missing_ok=True)
+        print(f"[차단 예정] 열 수 없는 파일 {name} → {BLOCKED_SUBFOLDER}\\{dest.name} / 머리: {head!r}")
+    else:
+        blocked_dest.parent.mkdir(exist_ok=True)
+        shutil.move(str(tmp_path), str(blocked_dest))
+        print(f"[차단] 열 수 없는 파일 {name} → {BLOCKED_SUBFOLDER}\\{dest.name} / 머리: {head!r}")
+    return True
+
 
 # ── 긴 경로 존재 확인 (\\?\ 접두사 사용) ─────────────────────
 def long_path_exists(p: Path) -> bool:
@@ -140,6 +162,7 @@ for rule in RULES:
     )
     rule["new_ids"] = []
     rule["saved"]   = 0
+    rule["blocked"] = 0
     rule["skipped"] = 0
 
 # ── Outlook 연결 ──────────────────────────────────────────────
@@ -217,10 +240,13 @@ for mail in inbox.Items:
                 with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
                     tmp_path = Path(tmp.name)
                 att.SaveAsFile(str(tmp_path))
-                shutil.move(str(tmp_path), str(dest))
-                print(f"[저장][{rule['name']}] {name} → {dest.name} (수신 {received})")
-
-                rule["saved"] += 1
+                if block_if_unreadable(tmp_path, dest, name):
+                    # 같은 메일을 매번 다시 받지 않게 EntryID 는 기록 (아래 FIRST_MATCH_ONLY 도 그대로 적용)
+                    rule["blocked"] += 1
+                else:
+                    shutil.move(str(tmp_path), str(dest))
+                    print(f"[저장][{rule['name']}] {name} → {dest.name} (수신 {received})")
+                    rule["saved"] += 1
                 if entry_id not in rule["new_ids"]:
                     rule["new_ids"].append(entry_id)
 
@@ -233,4 +259,4 @@ for rule in RULES:
     if rule["new_ids"]:
         with rule["marker_file"].open("a", encoding="utf-8") as f:
             f.write("\n".join(rule["new_ids"]) + "\n")
-    print(f"완료 [{rule['name']}] - 저장 {rule['saved']}개 / 스킵 {rule['skipped']}개")
+    print(f"완료 [{rule['name']}] - 저장 {rule['saved']}개 / 차단 {rule['blocked']}개 / 스킵 {rule['skipped']}개")

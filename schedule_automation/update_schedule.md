@@ -318,6 +318,7 @@ C:\Users\user_name\Documents\campaign_mail_processed_ids.txt
 
 - `update_schedule.py` 는 이 prefix 가 있으면 **그것만으로** 최신 파일을 판정한다 (원본명 안의 날짜·버전은 보지 않음) — 위 "최신 파일 선택 기준 › 수신일시 prefix".
 - 같은 수신일시 + 같은 이름의 파일이 이미 있으면 같은 메일 재처리로 보고 저장 없이 스킵 (EntryID 는 기록).
+- 열 수 없는 첨부(xlsx 인데 zip 구조가 아님 - DRM 암호화, 손상)는 저장 폴더 아래 `BLOCKED_SUBFOLDER`(기본 `_열수없음_DRM`)로 따로 저장한다 (EntryID 는 기록). 소스 폴더에 두면 `update_schedule.py` 가 최신 소스로 집어 `BadZipFile` 로 멈추기 때문이다. 직전 정상 파일이 계속 최신 소스로 남는다.
 - 종전(~2026-10-01)에는 첨부명 그대로 저장하고 **같은 이름이 이미 있을 때만** 뒤에 `_yymmdd_HHMM` 을 붙였다. 그 방식으로 이미 저장된 파일은 `update_schedule.py` 가 suffix 로 계속 파싱하므로 재정렬 문제 없음.
 
 ### 수신일 하한 (`RECEIVED_FROM`)

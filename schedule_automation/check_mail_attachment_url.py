@@ -1,7 +1,9 @@
 """
 check_mail_attachment_url.py
-2026-07-22  Jonghyun Park w/ Claude
+2026-11-30  Jonghyun Park w/ Claude  - 열 수 없는 엑셀 첨부(zip 이 아님, 예: DRM 암호화)는 저장 폴더 아래 BLOCKED_SUBFOLDER 로 따로 저장
+                                       (일정 반영 스크립트가 최신 소스로 집어 BadZipFile 로 멈추지 않게, EntryID 는 처리됨으로 기록)
 2026-08-19  Jonghyun Park w/ Claude  — public repo 공개판 (설정값 placeholder 화)
+(이전 이력은 git history 참조 - 헤더에는 최근 2개만 남긴다)
 
 team_name mailbox 받은편함에서 메일제목 + 첨부파일명 조건에 맞는 xlsx 첨부를 감지해 저장.
 - 메일제목에 SUBJECT_KEYS(CAMPAIGN NAME), 첨부파일명에 ATTACHMENT_KEYS(URL) 가 모두 포함돼야 통과
@@ -14,6 +16,7 @@ team_name mailbox 받은편함에서 메일제목 + 첨부파일명 조건에 �
 import win32com.client
 import shutil
 import tempfile
+import zipfile
 from pathlib import Path
 from datetime import datetime, date
 
@@ -36,7 +39,30 @@ RECEIVED_FROM   = date(2026, 1, 1)
 RECEIVED_TO     = date(2026, 12, 31)
 MARKER_FILE     = SAVE_FOLDER / "_processed_ids.txt"
 
+# 열 수 없는 첨부(xlsx/xlsm/xlsb 인데 zip 구조가 아님 - DRM 암호화, 손상)를 옮겨 둘 저장 폴더 하위 폴더.
+# 하위 폴더라 일정 반영 스크립트의 소스 검색(저장 폴더 바로 아래)에 잡히지 않는다.
+BLOCKED_SUBFOLDER = "_열수없음_DRM"
+
 # ════════ 내부 사용 ════════
+
+# ── 열 수 없는 첨부 차단 ──────────────────────────────────────
+def block_if_unreadable(tmp_path: Path, dest: Path, name: str, dry_run: bool = False) -> bool:
+    """엑셀 첨부(xlsx/xlsm/xlsb)는 zip 이어야 한다. 아니면(DRM 암호화, 손상) dest 폴더 아래
+    BLOCKED_SUBFOLDER 로 옮기고 True. 소스 폴더에 두면 읽는 쪽이 최신 소스로 집어 BadZipFile 로 멈춘다."""
+    if zipfile.is_zipfile(tmp_path):
+        return False
+    with tmp_path.open("rb") as f:
+        head = f.read(40).decode("ascii", "replace").strip()
+    blocked_dest = dest.parent / BLOCKED_SUBFOLDER / dest.name
+    if dry_run:
+        tmp_path.unlink(missing_ok=True)
+        print(f"[차단 예정] 열 수 없는 파일 {name} → {BLOCKED_SUBFOLDER}\\{dest.name} / 머리: {head!r}")
+    else:
+        blocked_dest.parent.mkdir(exist_ok=True)
+        shutil.move(str(tmp_path), str(blocked_dest))
+        print(f"[차단] 열 수 없는 파일 {name} → {BLOCKED_SUBFOLDER}\\{dest.name} / 머리: {head!r}")
+    return True
+
 
 # ── 긴 경로 존재 확인 (\\?\ 접두사 사용) ──────────────────────
 def long_path_exists(p: Path) -> bool:
@@ -75,6 +101,7 @@ print(f"[메일함] {target_store.DisplayName} / 받은편함 ({inbox.Items.Coun
 
 # ── 메일 순회 ────────────────────────────────────────────────
 saved = 0
+blocked = 0
 skipped = 0
 new_ids = []
 
@@ -131,6 +158,10 @@ for mail in inbox.Items:
             with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
                 tmp_path = Path(tmp.name)
             att.SaveAsFile(str(tmp_path))
+            if block_if_unreadable(tmp_path, dest, name):
+                blocked += 1
+                mail_saved = True   # 같은 메일을 매번 다시 받지 않게 EntryID 기록
+                continue
             shutil.move(str(tmp_path), str(dest))
             print(f"[저장-중복] {name} → {new_name} (수신일: {received})")
         else:
@@ -139,6 +170,10 @@ for mail in inbox.Items:
             with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
                 tmp_path = Path(tmp.name)
             att.SaveAsFile(str(tmp_path))
+            if block_if_unreadable(tmp_path, dest, name):
+                blocked += 1
+                mail_saved = True   # 같은 메일을 매번 다시 받지 않게 EntryID 기록
+                continue
             shutil.move(str(tmp_path), str(dest))
             print(f"[저장] {name}")
 
@@ -153,4 +188,4 @@ if new_ids:
     with MARKER_FILE.open("a", encoding="utf-8") as f:
         f.write("\n".join(new_ids) + "\n")
 
-print(f"\n완료 - 저장 {saved}개 / 스킵 {skipped}개")
+print(f"\n완료 - 저장 {saved}개 / 차단 {blocked}개 / 스킵 {skipped}개")
