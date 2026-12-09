@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 run_mailer.py
+2026-12-09  Jonghyun Park w/ Claude  - Outlook 연결 전 응답 확인 (_outlook_app). 창 없는 OUTLOOK.EXE 가 멈췄으면 그것만 재시작 후 재시도 (클래식, 새 Outlook 공통)
 ──────────────────────────────────────────────────────────────────────
 Downloads/mailing_test 폴더에서 xlsx 파일 중 _YYMMDD 패턴을 가진
 가장 최신 파일(또는 오늘 날짜 파일)을 이메일로 발송합니다.
@@ -76,6 +77,41 @@ FROM_ADDR     = "jonghyun.park@test.com"
 # ════════════════════════════════════════════════════════════════════
 #  내부 로직 (수정 불필요)
 # ════════════════════════════════════════════════════════════════════
+
+# ── Outlook 연결 (2026-12-09) ─────────────────────────────────
+# 화면에서 쓰는 새 Outlook(olk.exe)은 COM 을 지원하지 않아, 이 스크립트는 창 없는 클래식
+# OUTLOOK.EXE(-Embedding)를 백그라운드로 띄워 쓴다. 이게 멈추면 Dispatch 가 끝없이 기다리므로
+# 별도 프로세스로 먼저 응답을 확인하고, 시간 안에 답이 없으면 창 없는 OUTLOOK.EXE 만 종료 후 재시도한다.
+# 클래식 Outlook 만 쓰는 PC 에서도 그대로 동작한다 (응답 확인이 바로 통과).
+OUTLOOK_PROBE_TIMEOUT_SEC = 180     # 응답 확인 대기 (다른 스크립트의 긴 검색과 겹쳐도 오판하지 않게 넉넉히)
+OUTLOOK_RESTART_WAIT_SEC = 15       # 종료 후 다시 띄우기 전 대기
+
+
+def _outlook_app():
+    import subprocess, sys as _sys, time as _time, win32com.client as _w
+    exe = _sys.executable
+    if exe.lower().endswith("pythonw.exe"):
+        exe = exe[:-len("pythonw.exe")] + "python.exe"
+    probe = ('import win32com.client as w; '
+             'print(w.Dispatch("Outlook.Application").GetNamespace("MAPI").GetDefaultFolder(6).Name)')
+    for attempt in (1, 2):
+        try:
+            r = subprocess.run([exe, "-c", probe], timeout=OUTLOOK_PROBE_TIMEOUT_SEC,
+                               capture_output=True, creationflags=0x08000000)
+            if r.returncode == 0 and r.stdout.strip():
+                return _w.Dispatch("Outlook.Application")
+            reason = "오류: " + r.stderr.decode("utf-8", "replace").strip()[-200:]
+        except subprocess.TimeoutExpired:
+            reason = f"{OUTLOOK_PROBE_TIMEOUT_SEC}초 응답 없음"
+        print(f"⚠ Outlook 확인 실패 ({attempt}회차, {reason}) → 창 없는 OUTLOOK.EXE 재시작")
+        ps = ("Get-CimInstance Win32_Process -Filter \"Name='OUTLOOK.EXE'\" | "
+              "Where-Object { $_.CommandLine -match '-Embedding' } | "
+              "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                       capture_output=True, timeout=60, creationflags=0x08000000)
+        _time.sleep(OUTLOOK_RESTART_WAIT_SEC)
+    raise RuntimeError("Outlook 연결 실패: 창 없는 OUTLOOK.EXE 를 재시작해도 응답 없음")
+
 
 def _parse_addr(s):
     """멀티라인 문자열 또는 리스트 → 이메일 주소 리스트 (빈 줄/공백 제거)."""
@@ -165,7 +201,7 @@ def send_via_outlook(to, cc, bcc, subject, body, attach_path):
         log.error("win32com 없음. `pip install pywin32` 후 재시도하거나 SEND_METHOD를 'smtp'로 변경하세요.")
         raise
 
-    outlook = win32com.client.Dispatch("Outlook.Application")
+    outlook = _outlook_app()
     mail    = outlook.CreateItem(0)  # 0 = olMailItem
 
     mail.To      = "; ".join(to)

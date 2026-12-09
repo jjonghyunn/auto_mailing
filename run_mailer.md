@@ -1,5 +1,5 @@
 # run_mailer — xlsx 자동 발송 스크립트  
-<sub>2026-07-29  Jonghyun Park w/ Claude</sub>  
+<sub>2026-12-09  Jonghyun Park w/ Claude</sub>  
 
 `Downloads/mailing_test` 폴더의 xlsx 파일을 Outlook으로 자동 발송합니다.
 
@@ -66,6 +66,8 @@ ATTACH_DIR = r"C:\Users\user_name\Downloads\mailing_test"
 SEND_METHOD = "outlook"   # 로컬 Outlook 앱 사용 (로그인 불필요)
 # SEND_METHOD = "smtp"    # SMTP 직접 발송 (하단 SMTP 설정 필요)
 ```
+
+- `outlook` 방식은 클래식 Outlook 이 설치돼 있으면 화면에서 새 Outlook 을 써도 된다 (새 Outlook 은 COM 미지원이라 스크립트는 창 없는 클래식 `OUTLOOK.EXE` 를 띄워 쓴다). 연결 전 응답을 확인하고(`OUTLOOK_PROBE_TIMEOUT_SEC`), 멈춰 있으면 창 없는 `OUTLOOK.EXE` 만 재시작해 다시 시도한다 (2026-12-09)
 
 ---
 

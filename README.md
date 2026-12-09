@@ -1,5 +1,5 @@
 # Auto Mailing  
-<sub>2026-10-01  Jonghyun Park w/ Claude</sub>  
+<sub>2026-12-09  Jonghyun Park w/ Claude</sub>  
 
 엑셀·메일 반복 업무를 작업 스케줄러에 걸어두고 돌리는 Python 스크립트 모음입니다.
 
@@ -23,6 +23,7 @@
 - Windows
 - Python 3
 - pywin32 (Outlook COM 방식 사용 시)
+  - 클래식 Outlook 이 설치돼 있으면 화면에서 새 Outlook 을 써도 된다 (새 Outlook 은 COM 미지원이라 스크립트는 창 없는 클래식 `OUTLOOK.EXE` 를 띄워 쓴다). 연결 전 응답을 확인하고(`OUTLOOK_PROBE_TIMEOUT_SEC`), 멈춰 있으면 창 없는 `OUTLOOK.EXE` 만 재시작해 다시 시도한다 (2026-12-09)
 
 ```bash
 pip install -r requirements.txt

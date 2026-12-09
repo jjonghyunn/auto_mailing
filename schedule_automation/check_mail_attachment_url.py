@@ -1,8 +1,8 @@
 """
 check_mail_attachment_url.py
+2026-12-09  Jonghyun Park w/ Claude  - Outlook 연결 전 응답 확인 (_outlook_app). 창 없는 OUTLOOK.EXE 가 멈췄으면 그것만 재시작 후 재시도 (클래식, 새 Outlook 공통)
 2026-11-30  Jonghyun Park w/ Claude  - 열 수 없는 엑셀 첨부(zip 이 아님, 예: DRM 암호화)는 저장 폴더 아래 BLOCKED_SUBFOLDER 로 따로 저장
                                        (일정 반영 스크립트가 최신 소스로 집어 BadZipFile 로 멈추지 않게, EntryID 는 처리됨으로 기록)
-2026-08-19  Jonghyun Park w/ Claude  — public repo 공개판 (설정값 placeholder 화)
 (이전 이력은 git history 참조 - 헤더에는 최근 2개만 남긴다)
 
 team_name mailbox 받은편함에서 메일제목 + 첨부파일명 조건에 맞는 xlsx 첨부를 감지해 저장.
@@ -46,6 +46,41 @@ BLOCKED_SUBFOLDER = "_열수없음_DRM"
 # ════════ 내부 사용 ════════
 
 # ── 열 수 없는 첨부 차단 ──────────────────────────────────────
+# ── Outlook 연결 (2026-12-09) ─────────────────────────────────
+# 화면에서 쓰는 새 Outlook(olk.exe)은 COM 을 지원하지 않아, 이 스크립트는 창 없는 클래식
+# OUTLOOK.EXE(-Embedding)를 백그라운드로 띄워 쓴다. 이게 멈추면 Dispatch 가 끝없이 기다리므로
+# 별도 프로세스로 먼저 응답을 확인하고, 시간 안에 답이 없으면 창 없는 OUTLOOK.EXE 만 종료 후 재시도한다.
+# 클래식 Outlook 만 쓰는 PC 에서도 그대로 동작한다 (응답 확인이 바로 통과).
+OUTLOOK_PROBE_TIMEOUT_SEC = 180     # 응답 확인 대기 (다른 스크립트의 긴 검색과 겹쳐도 오판하지 않게 넉넉히)
+OUTLOOK_RESTART_WAIT_SEC = 15       # 종료 후 다시 띄우기 전 대기
+
+
+def _outlook_app():
+    import subprocess, sys as _sys, time as _time, win32com.client as _w
+    exe = _sys.executable
+    if exe.lower().endswith("pythonw.exe"):
+        exe = exe[:-len("pythonw.exe")] + "python.exe"
+    probe = ('import win32com.client as w; '
+             'print(w.Dispatch("Outlook.Application").GetNamespace("MAPI").GetDefaultFolder(6).Name)')
+    for attempt in (1, 2):
+        try:
+            r = subprocess.run([exe, "-c", probe], timeout=OUTLOOK_PROBE_TIMEOUT_SEC,
+                               capture_output=True, creationflags=0x08000000)
+            if r.returncode == 0 and r.stdout.strip():
+                return _w.Dispatch("Outlook.Application")
+            reason = "오류: " + r.stderr.decode("utf-8", "replace").strip()[-200:]
+        except subprocess.TimeoutExpired:
+            reason = f"{OUTLOOK_PROBE_TIMEOUT_SEC}초 응답 없음"
+        print(f"⚠ Outlook 확인 실패 ({attempt}회차, {reason}) → 창 없는 OUTLOOK.EXE 재시작")
+        ps = ("Get-CimInstance Win32_Process -Filter \"Name='OUTLOOK.EXE'\" | "
+              "Where-Object { $_.CommandLine -match '-Embedding' } | "
+              "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                       capture_output=True, timeout=60, creationflags=0x08000000)
+        _time.sleep(OUTLOOK_RESTART_WAIT_SEC)
+    raise RuntimeError("Outlook 연결 실패: 창 없는 OUTLOOK.EXE 를 재시작해도 응답 없음")
+
+
 def block_if_unreadable(tmp_path: Path, dest: Path, name: str, dry_run: bool = False) -> bool:
     """엑셀 첨부(xlsx/xlsm/xlsb)는 zip 이어야 한다. 아니면(DRM 암호화, 손상) dest 폴더 아래
     BLOCKED_SUBFOLDER 로 옮기고 True. 소스 폴더에 두면 읽는 쪽이 최신 소스로 집어 BadZipFile 로 멈춘다."""
@@ -84,7 +119,7 @@ else:
     processed_ids = set()
 
 # ── Outlook 연결 ──────────────────────────────────────────────
-outlook = win32com.client.Dispatch("Outlook.Application")
+outlook = _outlook_app()
 ns      = outlook.GetNamespace("MAPI")
 
 target_store = None

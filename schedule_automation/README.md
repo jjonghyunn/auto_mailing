@@ -1,5 +1,5 @@
 # schedule_automation — 메일 첨부 감시 → 워크북 자동 반영  
-<sub>2026-10-20  Jonghyun Park w/ Claude</sub>  
+<sub>2026-12-09  Jonghyun Park w/ Claude</sub>  
 
 메일함에 새 일정 파일이 오는지 지켜보다가, 오면 받아서 리포트 워크북에 반영하고
 지난번과 달라진 칸에 음영을 칠하는 데까지가 한 묶음이다.
@@ -178,6 +178,7 @@ pip install pywin32 openpyxl
 ```
 
 `win32com` 을 쓰므로 **Outlook 데스크톱 앱과 Excel 이 설치된 Windows** 에서만 돈다.
+클래식 Outlook 이 설치돼 있으면 화면에서 새 Outlook 을 써도 된다 (새 Outlook 은 COM 미지원이라 스크립트는 창 없는 클래식 `OUTLOOK.EXE` 를 띄워 쓴다). 연결 전 응답을 확인하고(`OUTLOOK_PROBE_TIMEOUT_SEC`), 멈춰 있으면 창 없는 `OUTLOOK.EXE` 만 재시작해 다시 시도한다 (2026-12-09).
 
 ## 앞 세대 도구
 

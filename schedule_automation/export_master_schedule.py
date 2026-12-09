@@ -1,7 +1,7 @@
 """
 export_master_schedule.py
+2026-12-09  Jonghyun Park w/ Claude  - Outlook 연결 전 응답 확인 (_outlook_app). 창 없는 OUTLOOK.EXE 가 멈췄으면 그것만 재시작 후 재시도 (클래식, 새 Outlook 공통)
 2026-11-23  Jonghyun Park w/ Claude  - 받은편지함에 메일이 없는 고객 파일(폴더에 직접 넣은 수기본)도 처리 (NO_MAIL_AS_MANUAL). Outlook 조회 실패 회차만 보류.
-2026-11-19  Jonghyun Park w/ Claude  - GRO Status (Pre) 와 법인별 Early 비교를 team_note 에 추가 (GRO_PRE_*, phase 1, Early 없으면 phase 2). GRO 열은 헤더 이름으로 찾음.
 (이전 버전 이력은 git history / GitHub Releases 참조 — 헤더에는 최근 2개 항목만 남긴다)
 
 고객 법인 일정 파일(`1.고객 법인 일정 파일/yymmdd_hhmm_*.xlsx`)을 직접 읽어 site_code 별 Start/End 를 계산하고
@@ -196,6 +196,41 @@ GRO_PRE_MD_PAT    = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?![\d/])")   # Re
 FLAG_ALL, FLAG_CHECK, FLAG_BUILD_MAP = "--all", "--check", "--build-map"
 SENDER_COLUMNS = ["file", "sender_name", "sender_addr"]
 OUTLOOK_INBOX  = 6                                    # olFolderInbox
+
+
+# ── Outlook 연결 (2026-12-09) ─────────────────────────────────
+# 화면에서 쓰는 새 Outlook(olk.exe)은 COM 을 지원하지 않아, 이 스크립트는 창 없는 클래식
+# OUTLOOK.EXE(-Embedding)를 백그라운드로 띄워 쓴다. 이게 멈추면 Dispatch 가 끝없이 기다리므로
+# 별도 프로세스로 먼저 응답을 확인하고, 시간 안에 답이 없으면 창 없는 OUTLOOK.EXE 만 종료 후 재시도한다.
+# 클래식 Outlook 만 쓰는 PC 에서도 그대로 동작한다 (응답 확인이 바로 통과).
+OUTLOOK_PROBE_TIMEOUT_SEC = 180     # 응답 확인 대기 (다른 스크립트의 긴 검색과 겹쳐도 오판하지 않게 넉넉히)
+OUTLOOK_RESTART_WAIT_SEC = 15       # 종료 후 다시 띄우기 전 대기
+
+
+def _outlook_app():
+    import subprocess, sys as _sys, time as _time, win32com.client as _w
+    exe = _sys.executable
+    if exe.lower().endswith("pythonw.exe"):
+        exe = exe[:-len("pythonw.exe")] + "python.exe"
+    probe = ('import win32com.client as w; '
+             'print(w.Dispatch("Outlook.Application").GetNamespace("MAPI").GetDefaultFolder(6).Name)')
+    for attempt in (1, 2):
+        try:
+            r = subprocess.run([exe, "-c", probe], timeout=OUTLOOK_PROBE_TIMEOUT_SEC,
+                               capture_output=True, creationflags=0x08000000)
+            if r.returncode == 0 and r.stdout.strip():
+                return _w.Dispatch("Outlook.Application")
+            reason = "오류: " + r.stderr.decode("utf-8", "replace").strip()[-200:]
+        except subprocess.TimeoutExpired:
+            reason = f"{OUTLOOK_PROBE_TIMEOUT_SEC}초 응답 없음"
+        print(f"⚠ Outlook 확인 실패 ({attempt}회차, {reason}) → 창 없는 OUTLOOK.EXE 재시작")
+        ps = ("Get-CimInstance Win32_Process -Filter \"Name='OUTLOOK.EXE'\" | "
+              "Where-Object { $_.CommandLine -match '-Embedding' } | "
+              "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                       capture_output=True, timeout=60, creationflags=0x08000000)
+        _time.sleep(OUTLOOK_RESTART_WAIT_SEC)
+    raise RuntimeError("Outlook 연결 실패: 창 없는 OUTLOOK.EXE 를 재시작해도 응답 없음")
 
 
 def _col_idx(letter: str) -> int:
@@ -766,7 +801,7 @@ def _lookup_senders_outlook(files: list) -> dict:
         m = MAIL_PREFIX_PAT.match(f.name)
         want[(_prefix(f), f.name[m.end():].lower())] = f.name
     oldest = min(p for p, _ in want)
-    ns = win32com.client.Dispatch("Outlook.Application").GetNamespace("MAPI")
+    ns = _outlook_app().GetNamespace("MAPI")
     store = next((s for s in ns.Stores if MAIL_STORE_NAME.lower() in s.DisplayName.lower()), None)
     if store is None:
         raise OSError(f"메일함을 찾을 수 없음: {MAIL_STORE_NAME}")

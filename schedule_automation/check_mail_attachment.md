@@ -1,5 +1,5 @@
 # check_mail_attachment — 첨부파일 자동 감지·저장  
-<sub>2026-10-08  Jonghyun Park w/ Claude</sub>  
+<sub>2026-12-09  Jonghyun Park w/ Claude</sub>  
 
 Outlook 메일함을 주기적으로 훑어 **조건에 맞는 첨부파일만** 지정 폴더에 내려받는 스크립트 모음.
 [`mail_search`](https://github.com/jjonghyunn/mail_search) repo 의 `mail_search_to_msg.py` 가 "찾아서 한 번 받아오는" 도구라면, 이쪽은 **작업 스케줄러에 걸어두고
@@ -149,6 +149,7 @@ python check_mail_attachment_byname.py
 ## 의존성
 
 `win32com` (Outlook 데스크톱 앱 필요) — `summarize_msgs.py` 와 달리 Outlook 이 깔려 있어야 한다.
+클래식 Outlook 이 설치돼 있으면 화면에서 새 Outlook 을 써도 된다 (새 Outlook 은 COM 미지원이라 스크립트는 창 없는 클래식 `OUTLOOK.EXE` 를 띄워 쓴다). 연결 전 응답을 확인하고(`OUTLOOK_PROBE_TIMEOUT_SEC`), 멈춰 있으면 창 없는 `OUTLOOK.EXE` 만 재시작해 다시 시도한다 (2026-12-09).
 
 ```bash
 pip install pywin32
